@@ -63,3 +63,5 @@ thead{background:#e9f1f6}
 .error,.errorlist{background:#fce8e6;color:#84231a}.errorlist{list-style-position:inside}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:680px){.map-layout{grid-template-columns:1fr}.province-list{max-height:10rem}.top nav{font-size:.94rem}h1{margin-top:.2rem}}
+
+#province-map .province-value{pointer-events:none;text-anchor:middle;dominant-baseline:central;font-weight:750;font-size:13px;fill:#132a43;stroke:#fff;stroke-width:2.5px;stroke-linejoin:round;paint-order:stroke}

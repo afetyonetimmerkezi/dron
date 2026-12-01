@@ -23,14 +23,46 @@
     }).join("") + "Z";
   }
 
+  function labelPosition(polygons) {
+    let best = null;
+    for (const polygon of polygons) {
+      const latitudes = polygon[0].map(point => point[1]);
+      const south = Math.min(...latitudes);
+      const north = Math.max(...latitudes);
+      for (const fraction of [0.35, 0.5, 0.65]) {
+        const latitude = south + (north - south) * fraction;
+        const crossings = [];
+        for (const ring of polygon) {
+          for (let index = 1; index < ring.length; index++) {
+            const [x1, y1] = ring[index - 1];
+            const [x2, y2] = ring[index];
+            if ((y1 > latitude) !== (y2 > latitude)) {
+              crossings.push(x1 + (x2 - x1) * (latitude - y1) / (y2 - y1));
+            }
+          }
+        }
+        crossings.sort((left, right) => left - right);
+        for (let index = 0; index + 1 < crossings.length; index += 2) {
+          const left = crossings[index];
+          const width = crossings[index + 1] - left;
+          const score = width * (north - south);
+          if (!best || score > best.score) best = {score, point: [left + width / 2, latitude]};
+        }
+      }
+    }
+    return best ? project(best.point) : null;
+  }
+
   function renderMap(geo, data, svg) {
     const nodes = document.createDocumentFragment();
+    const labels = document.createDocumentFragment();
     for (const feature of geo.features) {
       const code = feature.properties.shapeISO.slice(-2);
       const row = data[code];
       const {type, coordinates} = feature.geometry;
       const path = document.createElementNS(svgNamespace, "path");
-      path.setAttribute("d", (type === "Polygon" ? [coordinates] : coordinates).flatMap(p => p.map(ringPath)).join(""));
+      const polygons = type === "Polygon" ? [coordinates] : coordinates;
+      path.setAttribute("d", polygons.flatMap(polygon => polygon.map(ringPath)).join(""));
       path.setAttribute("fill-rule", "evenodd");
       path.setAttribute("class", row ? (row.value === null ? "unreported" : row.value ? "positive" : "zero") : "unavailable");
       const title = document.createElementNS(svgNamespace, "title");
@@ -42,11 +74,21 @@
         link.setAttribute("aria-label", title.textContent);
         link.append(path);
         nodes.append(link);
+        const position = labelPosition(polygons);
+        if (position) {
+          const label = document.createElementNS(svgNamespace, "text");
+          label.setAttribute("x", position[0]);
+          label.setAttribute("y", position[1]);
+          label.setAttribute("class", "province-value");
+          label.setAttribute("aria-hidden", "true");
+          label.textContent = row.value ?? "–";
+          labels.append(label);
+        }
       } else {
         nodes.append(path);
       }
     }
-    svg.replaceChildren(nodes);
+    svg.replaceChildren(nodes, labels);
   }
 
   function mount() {
@@ -128,6 +170,8 @@
     }
   }
 
+  const metric = document.querySelector("#id_metric");
+  metric?.addEventListener("change", () => metric.form.requestSubmit());
   mount();
   setTimeout(refresh, 8000);
 })();

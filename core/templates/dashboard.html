@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% load static %}{% block content %}
 <div class="heading"><div><h1>İcmal ve harita</h1><p class="muted">İl müdürlüklerinin görev ve envanter durumu</p></div>
-{% if user.is_superuser %}<a class="button minor" href="?{{ export_query }}{% if export_query %}&amp;{% endif %}export=1">Excel indir</a>{% endif %}</div>
+{% if user.is_staff or user.is_superuser %}<a class="button minor" href="?{{ export_query }}{% if export_query %}&amp;{% endif %}export=1">Excel indir</a>{% endif %}</div>
 <form class="filters panel" method="get">{{ filter.as_p }}<button>Uygula</button></form>
 <div id="live-report">
 <section class="panel map-panel"><div class="heading"><div><h2>Türkiye il haritası</h2><p class="muted">{{ metric }}</p></div><div class="actions"><button id="zoom-in" class="minor" type="button" aria-label="Yakınlaştır">+</button><button id="zoom-out" class="minor" type="button" aria-label="Uzaklaştır">−</button><button id="zoom-reset" class="minor" type="button">Sıfırla</button></div></div>

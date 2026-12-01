@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block content %}
+<div class="heading"><div><a href="{% url 'dashboard' %}?year={{ year|urlencode }}">İcmal ve harita</a><h1>{{ province }}</h1></div></div>
+<nav class="tabs" aria-label="İl bölümleri">{% for key,label in sections %}
+<a {% if key == section %}aria-current="page"{% endif %} href="{% url 'province' province.pk key %}?year={{ year|urlencode }}">{{ label }}</a>{% endfor %}</nav>
+<section class="panel"><form class="filters" method="get">
+{% if request.GET.category %}<input type="hidden" name="category" value="{{ request.GET.category }}">{% endif %}
+{% if request.GET.agency %}<input type="hidden" name="agency" value="{{ request.GET.agency }}">{% endif %}
+<label>Birim <select name="unit"><option value="">Tümü</option>{% for unit in units %}<option value="{{ unit.pk }}" {% if selected_unit == unit.pk|stringformat:"s" %}selected{% endif %}>{{ unit.name }}</option>{% endfor %}</select></label>
+{% if section == 'tasks' %}<label>Görev yılı <select name="year"><option value="">Tüm yıllar</option>{% for y in years %}<option value="{{ y.pk }}" {% if year == y.pk|stringformat:"s" %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>{% endif %}
+<label class="check"><input type="checkbox" name="archive" value="1" {% if request.GET.archive == '1' %}checked{% endif %}> Arşivi dahil et</label><button class="minor">Filtrele</button></form>
+<div class="heading"><p>{% if latest %}Son güncelleme {{ latest.updated_at|date:"d.m.Y H:i" }} · {{ latest.updated_by.get_full_name|default:latest.updated_by.username }}{% else %}Kayıt bildirilmedi.{% endif %}</p>
+{% if units %}<div class="actions">{% if section == 'tasks' %}{% for key,label in task_types %}<a class="button" href="{% url 'create' province.pk section %}?category={{ key }}&amp;year={{ year|urlencode }}{% if selected_unit %}&amp;unit={{ selected_unit|urlencode }}{% endif %}{% if request.GET.agency %}&amp;agency={{ request.GET.agency|urlencode }}{% endif %}">{{ label }} görevi ekle{% if year %} · {{ year }}{% endif %}</a>{% endfor %}{% else %}<a class="button" href="{% url 'create' province.pk section %}">Kayıt ekle</a>{% endif %}</div>{% endif %}</div>
+{% if summary_cards %}<div class="cards">{% for label,value in summary_cards %}<div class="stat"><span>{{ label }}</span><strong>{{ value|default_if_none:"Bildirilmedi" }}</strong></div>{% endfor %}</div>{% endif %}
+{% if detail_groups %}<div class="report-groups">{% for label,values in detail_groups %}<section><h3>{{ label }}</h3><dl>{% for name,value in values %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>{% endfor %}</div>{% endif %}
+<div class="record-grid">{% for row,details in entries %}
+<article class="record"><div class="heading"><strong>#{{ row.pk }} · {{ row.unit.name }}</strong><a href="{% url 'edit' province.pk section row.pk %}">Düzenle</a></div>
+{% if row.archived %}<p>Arşivde</p>{% endif %}<dl>{% for label,value in details %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+<p class="muted">{{ row.updated_at|date:"d.m.Y H:i" }} · {{ row.updated_by.get_full_name|default:row.updated_by.username }}</p></article>{% endfor %}</div></section>
+{% endblock %}

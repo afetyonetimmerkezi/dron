@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}<h1>Toplu Excel aktarımı</h1><section class="panel">
+<p>Dolu Hava Aracı Görev Takip dosyasını seçin. Dron, İHA, helikopter ve uçak verileri, dosyadaki yıl ve il bilgilerine göre görev kayıtlarına aktarılır.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button type="submit">Önizle</button></form>
+{% if request.method == "POST" %}<h2>Önizleme</h2>
+{% for warning in warnings %}<p class="notice">{{ warning }}</p>{% endfor %}{% for error in errors %}<p class="error">{{ error }}</p>{% endfor %}
+{% if pending %}<p><strong>{{ pending|length }} görev</strong> kaydı bulundu. {{ new_count }} yeni, {{ update_count }} güncellenecek, {{ unchanged_count }} değişmeyecek.</p>
+{% if not errors %}<form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><p><label>Aktarım gerekçesi <input required maxlength="120" name="reason" value="Toplu Excel aktarımı"></label></p><button name="confirm" value="yes">Tüm görev kayıtlarını yükle</button></form>{% endif %}
+<div class="table-wrap" style="max-height:28rem;margin-top:1rem"><table><thead><tr><th>Kaynak</th><th>İl</th><th>Görev türü</th><th>İşlem</th><th>Değerler</th></tr></thead>
+<tbody>{% for row in pending %}<tr><td>{{ row.year }} · {{ row.row }}. satır</td><td>{{ row.province }}</td><td>{{ row.label }}</td><td>{{ row.status }}</td><td><details><summary>Değerleri karşılaştır</summary><p>Önce {{ row.before }}</p><p>Sonra {{ row.data }}</p></details></td></tr>{% endfor %}</tbody></table></div>
+
+{% elif not errors and not form.errors %}<p>Aktarılacak il görevi bulunmadı.</p>{% endif %}{% endif %}</section>{% endblock %}

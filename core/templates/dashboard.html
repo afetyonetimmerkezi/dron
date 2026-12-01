@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load static %}{% block content %}
+<div class="heading"><div><h1>İcmal ve harita</h1><p class="muted">İl müdürlüklerinin görev ve envanter durumu</p></div>
+{% if user.is_superuser %}<a class="button minor" href="?{{ export_query }}{% if export_query %}&amp;{% endif %}export=1">Excel indir</a>{% endif %}</div>
+<form class="filters panel" method="get">{{ filter.as_p }}<button>Uygula</button></form>
+<div id="live-report">
+<section class="panel map-panel"><div class="heading"><div><h2>Türkiye il haritası</h2><p class="muted">{{ metric }}</p></div><div class="actions"><button id="zoom-in" class="minor" type="button" aria-label="Yakınlaştır">+</button><button id="zoom-out" class="minor" type="button" aria-label="Uzaklaştır">−</button><button id="zoom-reset" class="minor" type="button">Sıfırla</button></div></div>
+<div class="map-layout"><div><svg id="province-map" viewBox="0 0 1000 430" role="group" aria-label="81 ilin idari sınırları" data-source="{% static 'provinces.geojson' %}"></svg>
+<p id="map-status" class="muted" role="status"></p><p class="legend"><span>Bildirilmedi</span><span>0 bildirildi</span><span>1 ve üzeri</span></p>
+<p class="muted"><a href="{% static 'map-source.json' %}">geoBoundaries / OpenStreetMap · 2021 sınır verisi</a></p></div>
+<div class="province-panel"><label>İl ara <input id="province-search" type="search" placeholder="İl adı"></label><ul id="province-list" class="province-list">{% for row in map_rows %}
+<li><a href="{{ row.url }}"><span>{{ row.name }}</span><strong>{{ row.value|default_if_none:"Bildirilmedi" }}</strong></a></li>{% empty %}<li>Bu kapsamda il bulunamadı.</li>{% endfor %}</ul></div></div>
+{{ map_data|json_script:"province-summary" }}</section>
+<section class="panel"><div class="heading"><h2>Görev icmali · {{ selected_year|default:"Tüm yıllar" }}</h2><p class="muted">Veri bildiren il {{ reporting }} / {{ map_rows|length }}{% if latest %} · Güncelleme {{ latest|date:"d.m.Y H:i:s" }}{% endif %}</p></div>
+<div class="cards">{% for label,value in task_cards %}<div class="stat"><span>{{ label }}</span><strong>{{ value|default_if_none:"Bildirilmedi" }}</strong></div>{% endfor %}</div></section>
+<section class="panel"><h2>Envanter ve ödenek özeti</h2><div class="cards">{% for label,value in cards %}<div class="stat"><span>{{ label }}</span><strong>{{ value }}</strong></div>{% endfor %}</div>
+<div class="report-groups">{% for label,rows in groups %}<section><h3>{{ label }}</h3><dl>{% for name,value in rows %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>{% endfor %}</div></section>
+<section class="panel"><h2>İl bazında icmal</h2><div class="table-wrap"><table><thead><tr><th scope="col">İl</th><th scope="col">İşlem</th>{% for col in columns %}<th>{{ col }}</th>{% endfor %}</tr></thead><tbody>
+{% for province, values, details_url, can_edit in summary_rows %}<tr><th scope="row"><a href="{{ details_url }}">{{ province.name }}</a></th><td>{% if can_edit %}<a class="button minor" href="{{ details_url }}" aria-label="{{ province.name }} bilgilerini düzenle">Düzenle</a>{% else %}—{% endif %}</td>{% for value in values %}<td>{{ value|default_if_none:"—" }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
+</div><script src="{% static 'map.js' %}" defer></script>{% endblock %}

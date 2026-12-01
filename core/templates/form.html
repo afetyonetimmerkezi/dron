@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · AFAD{% endblock %}
+{% block content %}<section class="panel narrow"><h1>{{ title }}</h1>
+{% if summary %}<p>{{ summary }}</p>{% endif %}
+{% if current %}<div class="compare"><section><h2>Güncel kayıt</h2><dl>{% for label,value in current %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>
+<section><h2>Sizin değişiklikleriniz</h2><dl>{% for label,value in attempted %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section></div>
+<a class="button" href="{{ reload_url }}">Güncel kaydı aç</a>{% endif %}
+<form method="post">{% csrf_token %}{{ form.as_p }}
+<button {% if current %}disabled{% endif %}>{{ button }}</button>
+{% if record and not record.archived and not current %}<button class="minor" name="action" value="archive">Arşivle</button>{% endif %}</form>
+{% if not user.is_authenticated %}<p><a href="{% url 'login' %}">Girişe dön</a></p>{% endif %}</section>{% endblock %}

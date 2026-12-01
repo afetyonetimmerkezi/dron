@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<section class="panel narrow"><h1>Yeni parola</h1>{% if validlink %}<form method="post">{% csrf_token %}{{ form.as_p }}<button>Parolayı değiştir</button></form>{% else %}<p>Bu bağlantının süresi dolmuş veya bağlantı daha önce kullanılmış.</p>{% endif %}</section>{% endblock %}

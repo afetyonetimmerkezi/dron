@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block content %}<section class="panel narrow"><h1>Kurumsal giriş</h1>
+<form method="post">{% csrf_token %}{{ form.as_p }}<input type="hidden" name="next" value="{{ next }}"><button>Giriş yap</button></form>
+<p><a href="{% url 'register' %}">Personel kayıt talebi</a> · <a href="{% url 'password_reset' %}">Parolamı unuttum</a></p></section>{% endblock %}

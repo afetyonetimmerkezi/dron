@@ -21,7 +21,7 @@ from django.views.decorators.cache import never_cache
 from openpyxl import Workbook
 
 from .models import Audit, Profile, Province, Unit, Year
-from .schema import METRICS, SECTIONS, TASKS, RecordForm, fields
+from .schema import EQUIPMENT, METRICS, SECTIONS, TASKS, RecordForm, fields
 from .services import Conflict, audit, records_for, save_record, summarize, units_for
 
 User = get_user_model()
@@ -29,7 +29,7 @@ def admin_required(view):
     @login_required
     @wraps(view)
     def authorized(request, *args, **kwargs):
-        if not request.user.is_superuser:
+        if not (request.user.is_staff or request.user.is_superuser):
             raise PermissionDenied()
         return view(request, *args, **kwargs)
     return authorized
@@ -69,30 +69,50 @@ def register(request):
     return render(request, "form.html", {"title": "Personel kayıt talebi", "form": form, "button": "Talep gönder"})
 
 class AccessForm(forms.Form):
+    role = forms.ChoiceField(label="Yetki", choices=[("user", "Kullanıcı"), ("admin", "Admin")], required=False)
+    headquarters = forms.BooleanField(label="Başkanlık · tüm illeri görüntüleme ve veri girişi", required=False)
     units = forms.ModelMultipleChoiceField(label="Yetkili il ve birimler", queryset=Unit.objects.none(), required=False)
     active = forms.BooleanField(label="Hesap etkin", required=False)
 
 @admin_required
 def accounts(request, pk=None):
+    profiles = Profile.objects.select_related("user").exclude(user__is_superuser=True)
+    if not request.user.is_superuser:
+        profiles = profiles.exclude(user__is_staff=True)
     if pk is None:
-        return render(request, "accounts.html", {"profiles": Profile.objects.select_related("user").order_by("user__first_name")})
-    profile = get_object_or_404(Profile.objects.select_related("user"), user_id=pk, user__is_superuser=False)
-    form = AccessForm(request.POST or None, initial={"units": profile.units.all(), "active": profile.user.is_active})
-    form.fields["units"].queryset = units_for(request.user).order_by("province__order", "name")
+        return render(request, "accounts.html", {"profiles": profiles.order_by("user__first_name")})
+    profile = get_object_or_404(profiles, user_id=pk)
+    form = AccessForm(request.POST or None, initial={
+        "units": profile.units.all(), "active": profile.user.is_active,
+        "role": "admin" if profile.user.is_staff else "user", "headquarters": profile.headquarters,
+    })
+    if not request.user.is_superuser:
+        form.fields["role"].choices = [("user", "Kullanıcı")]
+    form.fields["units"].queryset = Unit.objects.order_by("province__order", "name")
     if request.method == "POST" and form.is_valid():
         active = form.cleaned_data["active"]
+        administrator = form.cleaned_data["role"] == "admin"
+        headquarters = form.cleaned_data["headquarters"]
         selected = list(form.cleaned_data["units"])
-        if active and not selected:
-            form.add_error("units", "Etkin hesap için en az bir birim seçin.")
+        if active and not (selected or administrator or headquarters):
+            form.add_error("units", "Etkin kullanıcı için bir il birimi veya Başkanlık seçin.")
         else:
             with transaction.atomic():
                 account = User.objects.select_for_update().get(pk=pk)
-                before = {"etkin": account.is_active, "birimler": list(profile.units.values_list("pk", flat=True))}
+                if account.is_superuser or (account.is_staff and not request.user.is_superuser):
+                    raise PermissionDenied()
+                profile.refresh_from_db(fields=["headquarters"])
+                before = {"etkin": account.is_active, "admin": account.is_staff, "başkanlık": profile.headquarters,
+                          "birimler": list(profile.units.values_list("pk", flat=True))}
                 account.is_active = active
-                account.save(update_fields=["is_active"])
+                account.is_staff = administrator
+                account.save(update_fields=["is_active", "is_staff"])
+                profile.headquarters = headquarters
+                profile.save(update_fields=["headquarters"])
                 profile.units.set(selected)
                 audit(request.user, f"kullanıcı/{pk}", "Yetki değişikliği", before,
-                      {"etkin": active, "birimler": [unit.pk for unit in selected]})
+                      {"etkin": active, "admin": administrator, "başkanlık": headquarters,
+                       "birimler": [unit.pk for unit in selected]})
             return redirect("accounts")
     return render(request, "form.html", {"title": profile.user.get_full_name(), "form": form, "button": "Yetkiyi kaydet"})
 
@@ -186,7 +206,7 @@ def province_detail(request, code, section="tasks"):
             detail_filters[field] = value
     task_totals, _, breakdown, per_province, _, _ = summarize(request.user, detail_filters)
     summary_keys = {
-        "drone": ["drone", "ready", "drone_hgys"], "camera": ["camera", "camera_hgys"],
+        "drone": ["drone", "drone_hgys"], "camera": ["camera", "camera_hgys"],
         "incident": ["incidents", "damaged"], "operator": ["operators"], "funds": ["funds"],
     }
     relevant = [(HEADLINE[k], per_province.get(code, {}).get(k)) for k in summary_keys.get(section, [])]
@@ -197,8 +217,8 @@ def province_detail(request, code, section="tasks"):
                 value = f"{value // 60} sa {value % 60} dk"
             relevant.append((label, value))
     group_keys = {
-        "drone": ["work", "drone_hgys", "drone_model"], "camera": ["camera_hgys", "camera_model"],
-        "incident": ["outcome"], "operator": ["licenses"], "funds": ["funds"], "equipment": ["bag", "computer"],
+        "drone": ["drone_hgys", "drone_model"], "camera": ["camera_hgys", "camera_model"],
+        "incident": ["outcome"], "operator": ["licenses"], "funds": ["funds", "fund_sources"], "equipment": list(EQUIPMENT),
     }
     details_groups = [(GROUPS[k], breakdown[k].items()) for k in group_keys.get(section, []) if k in breakdown]
     entries = [(row, display(section, row.data)) for row in qs]
@@ -234,7 +254,7 @@ def edit(request, code, section, pk=None):
         if minutes is not None:
             initial["hours"], initial["minutes_part"] = divmod(minutes, 60)
     form = RecordForm(section, units, request.POST or None, category=category, initial=initial,
-                      administrator=request.user.is_superuser, editing=bool(record))
+                      administrator=request.user.is_staff or request.user.is_superuser, editing=bool(record))
     current = attempted = None
     status = 200
     if request.method == "POST" and form.is_valid():
@@ -269,14 +289,14 @@ def edit(request, code, section, pk=None):
                   "reload_url": request.path,
                   "summary": "Dron olarak sınıflandırılan bir görevi İHA başlığına tekrar eklemeyin." if section == "tasks" else ""}, status=status)
 
-HEADLINE = {"drone": "Aktif dron", "ready": "Çalışır dron", "camera": "Aktif kask kamerası",
-            "hgys": "HGYS’ye bağlı cihaz", "drone_hgys": "HGYS’ye bağlı dron", "camera_hgys": "HGYS’ye bağlı kamera",
+HEADLINE = {"drone": "Aktif dron", "camera": "Aktif kask kamerası",
+            "drone_hgys": "HGYS’ye bağlı dron", "camera_hgys": "HGYS’ye bağlı kamera",
             "incidents": "Kaza kırım olayı", "damaged": "Kaza kırıma uğrayan dron", "operators": "Aktif operatör", "funds": "Gönderilen ödenek (TL)"}
 GROUPS = {"drone_model": "Dron marka ve model", "camera_model": "Kask kamerası marka ve model",
-          "work": "Dron çalışma durumu", "outcome": "Kaza kırım sonucu", "funds": "Mali yıl ve ödenek türü",
-          "bag": "Dron çantası", "computer": "Ekip bilgisayarı", "licenses": "Ehliyet sınıfı",
+          "outcome": "Kaza kırım sonucu", "funds": "Mali yıl ve ödenek türü",
+          "fund_sources": "Ödenek şekli", **EQUIPMENT, "licenses": "Ehliyet sınıfı",
           "drone_hgys": "Dron bağlantı durumu", "camera_hgys": "Kamera bağlantı durumu"}
-MAP_METRICS = ("drone", "ready", "camera", "hgys", "drone_hgys", "camera_hgys")
+MAP_METRICS = ("drone", "camera", "drone_hgys", "camera_hgys")
 REPORT_COLUMNS = {**{f"task_{name}": label for name, label in METRICS.items()}, **HEADLINE}
 REPORT_COLUMNS["task_minutes"] = "Uçuş süresi (dakika)"
 
@@ -284,6 +304,8 @@ def report_form(request, provinces, units):
     query = request.GET.copy()
     if "year" not in query:
         query["year"] = default_task_year()
+    if query.get("metric") in {"ready", "hgys"}:
+        query["metric"] = "drone"
     form = forms.Form(query)
     form.fields["province"] = forms.ChoiceField(label="İl", required=False, choices=[("", "Tümü"), *[(p.pk, p.name) for p in provinces]])
     form.fields["unit"] = forms.ChoiceField(label="Birim", required=False, choices=[("", "Tümü"), *[(str(u.pk), str(u)) for u in units]])
@@ -339,7 +361,7 @@ def dashboard(request):
                 and (not filters.get("unit") or any(str(u.pk) == filters["unit"] and u.province_id == p.pk for u in units))]
     rows = [(p, per_province.get(p.pk, {})) for p in selected]
     if request.GET.get("export") == "1":
-        if not request.user.is_superuser:
+        if not (request.user.is_staff or request.user.is_superuser):
             raise PermissionDenied()
         if not valid:
             return HttpResponse("Geçersiz rapor filtresi", status=400)

@@ -180,6 +180,49 @@ class Workflow(TestCase):
         self.assertEqual(len(self.client.get("/il/01/tasks/?year=2026").context["entries"]), 0)
         self.assertEqual(len(self.client.get("/il/01/tasks/?year=").context["entries"]), 1)
 
+    def test_headquarters_scope_and_delegated_admin(self):
+        ankara = Unit.objects.get(province_id="06")
+        self.client.force_login(self.admin)
+        endpoint = reverse("account", args=[self.person.pk])
+        self.assertRedirects(self.client.post(endpoint, {"role": "user", "headquarters": "on", "active": "on"}),
+                             reverse("accounts"))
+        self.client.force_login(self.person)
+        self.assertEqual(len(self.client.get("/").context["map_data"]), 81)
+        self.assertEqual(self.client.get(reverse("accounts")).status_code, 403)
+        self.assertEqual(self.client.post("/il/06/camera/yeni/", {
+            "unit": ankara.pk, "number": "K-06", "brand": "Kurgusal", "model": "K1", "active": "yes", "hgys": "yes",
+        }).status_code, 302)
+        self.assertEqual(Record.objects.get(section="camera").unit, ankara)
+        self.client.force_login(self.admin)
+        self.assertRedirects(self.client.post(endpoint, {"role": "admin", "active": "on"}), reverse("accounts"))
+        self.client.force_login(self.person)
+        self.assertEqual(self.client.get(reverse("accounts")).status_code, 200)
+        self.assertEqual(self.client.get(endpoint).status_code, 404)
+
+    def test_updated_inventory_forms_and_map_metrics(self):
+        self.client.force_login(self.person)
+        report = self.client.get("/")
+        self.assertEqual([key for key, _ in report.context["filter"].fields["metric"].choices],
+                         ["drone", "camera", "drone_hgys", "camera_hgys"])
+        self.assertNotContains(report, "Çalışır dron")
+        self.assertNotContains(report, "HGYS’ye bağlı cihaz")
+        self.assertNotContains(self.client.get("/il/01/drone/yeni/"), "Çalışma durumu")
+        self.assertEqual(self.client.post("/il/01/drone/yeni/", {
+            "unit": self.unit.pk, "number": "D-01", "brand": "Marka", "model": "Model",
+            "active": "yes", "hgys": "yes",
+        }).status_code, 302)
+        self.assertEqual(self.client.get("/?metric=drone_hgys").context["map_data"]["01"]["value"], 1)
+        for section, data in {
+            "funds": {"date": "2026-12-01", "year": 2026, "amount": "450", "kind": "first", "source": "emergency"},
+            "equipment": {key: "yes" for key in ["bag", "computer", "tent", "gsm", "power", "vest", "vehicle"]},
+            "declaration": {"device": "camera", "purchase_budget": "2000", "brand": "A", "model": "B",
+                            "description": "Örnek açıklama", "status": "reported"},
+        }.items():
+            self.assertEqual(self.client.post(f"/il/01/{section}/yeni/", {"unit": self.unit.pk, **data}).status_code, 302)
+            self.assertContains(self.client.get(f"/il/01/{section}/"), {
+                "funds": "Acil yardım", "equipment": "Dron aracı", "declaration": "Alınış bütçesi (TL)"
+            }[section])
+
     def test_damage_operator_and_independent_years(self):
         drone = self.add_drone()
         for outcome in ("repair", "scrap"):

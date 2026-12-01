@@ -4,15 +4,15 @@ import unicodedata
 from hashlib import sha256
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from .models import Audit, Province, Record, Unit
-from .schema import FUNDS, HGYS, METRICS, OUTCOMES, PRESENCE, WORK
+from .models import Audit, Profile, Province, Record, Unit
+from .schema import EQUIPMENT, FUNDS, FUND_SOURCES, HGYS, METRICS, OUTCOMES, PRESENCE
 
 def key(value):
     value = str(value).strip().replace("ı", "i").casefold()
     return "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c))
 
 def units_for(user):
-    if user.is_superuser:
+    if user.is_staff or user.is_superuser or Profile.objects.filter(user=user, headquarters=True).exists():
         return Unit.objects.all()
     return Unit.objects.filter(profile__user=user)
 
@@ -105,7 +105,7 @@ def summarize(user, filters):
         if row.section == "declaration" and row.data["status"] == "reported":
             province = provinces.setdefault(row.unit.province_id, Counter())
             device = row.data["device"]
-            for metric in ([device, f"{device}_hgys", "hgys", "ready"] if device == "drone" else [device, f"{device}_hgys", "hgys"]):
+            for metric in (device, f"{device}_hgys"):
                 province.setdefault(metric, 0)
     for row in entries:
         section, data = row.section, row.data
@@ -122,10 +122,7 @@ def summarize(user, filters):
                     province[f"task_{metric}"] += data[metric]
         elif section in {"drone", "camera"}:
             province.setdefault(section, 0)
-            if section == "drone":
-                province.setdefault("ready", 0)
             province.setdefault(f"{section}_hgys", 0)
-            province.setdefault("hgys", 0)
             if data["active"] == "yes" and row.pk not in scrapped:
                 totals[section] += 1
                 province[section] += 1
@@ -134,12 +131,6 @@ def summarize(user, filters):
                 if data["hgys"] == "yes":
                     totals[f"{section}_hgys"] += 1
                     province[f"{section}_hgys"] += 1
-                    province["hgys"] += 1
-                if section == "drone":
-                    breakdown["work"][WORK[data["work"]]] += 1
-                    if data["work"] == "ready":
-                        totals["ready"] += 1
-                        province["ready"] += 1
         elif section == "incident":
             totals["incidents"] += 1
             province["incidents"] += 1
@@ -153,9 +144,10 @@ def summarize(user, filters):
             totals["funds"] += amount
             province["funds"] += amount
             breakdown["funds"][f"{data['year']} · {FUNDS[data['kind']]}"] += amount
+            breakdown["fund_sources"][FUND_SOURCES.get(data.get("source"), "Bildirilmedi")] += amount
         elif section == "equipment":
-            for field in ("bag", "computer"):
-                breakdown[field][PRESENCE[data[field]]] += 1
+            for field in EQUIPMENT:
+                breakdown[field][PRESENCE[data.get(field, "unknown")]] += 1
         elif section == "operator" and data["active"] == "yes":
             totals["operators"] += 1
             province["operators"] += 1
@@ -163,7 +155,6 @@ def summarize(user, filters):
                 breakdown["licenses"][f"İHA {license_class}"] += 1
         latest = max(latest, row.updated_at) if latest else row.updated_at
     totals["damaged"] = len(damaged)
-    totals["hgys"] = totals["drone_hgys"] + totals["camera_hgys"]
     for code, unique in damage_by_province.items():
         provinces[code]["damaged"] = len(unique)
     return task_totals, totals, dict(breakdown), provinces, len(airports), latest

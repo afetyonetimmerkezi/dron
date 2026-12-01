@@ -22,6 +22,7 @@ class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     requested_unit = models.CharField(max_length=150)
     units = models.ManyToManyField(Unit, blank=True)
+    headquarters = models.BooleanField(default=False)
 
 class Year(models.Model):
     value = models.PositiveSmallIntegerField(primary_key=True)
